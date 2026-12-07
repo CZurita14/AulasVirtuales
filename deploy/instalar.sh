@@ -69,13 +69,13 @@ if [ -f "$inicial" ] && [ ! -f "$inicial.restaurado" ]; then
 fi
 
 echo "5/5 Comprobar"
-docker compose exec -T -e HTTPS_ACTIVO="$https" app python - <<'PY'
-import os, ssl, urllib.error, urllib.request
+docker compose exec -T app python - <<'PY'
+import urllib.error, urllib.request
 from ia import salud
 
-def abrir(url, contexto=None):
+def abrir(url):
     try:
-        urllib.request.urlopen(url, timeout=10, context=contexto)
+        urllib.request.urlopen(url, timeout=10)
         return 'ok'
     except urllib.error.HTTPError:
         return 'ok'
@@ -88,11 +88,14 @@ print('  Qdrant  ', e['qdrant'])
 print('  IA      ', e['qwen'], '' if e['qwen'] == 'ok' else '-> el servidor no llega a QWEN_URL; se usará solo la lectura por reglas')
 c = abrir('https://canvas.instructure.com/')
 print('  Canvas  ', c, '' if c == 'ok' else '(pedir salida HTTPS a *.instructure.com)')
-if os.environ.get('HTTPS_ACTIVO') == 'si':
-    sin_verificar = ssl.create_default_context()
-    sin_verificar.check_hostname, sin_verificar.verify_mode = False, ssl.CERT_NONE
-    print('  HTTPS   ', abrir('https://https/aulasvirtuales/api/salud', sin_verificar))
 PY
+if [ "$https" = si ]; then   # desde el propio contenedor HTTPS: la red de Docker no está permitida
+  if docker compose exec -T https curl -skf -o /dev/null https://127.0.0.1/aulasvirtuales/api/salud; then
+    echo "  HTTPS    ok"
+  else
+    echo "  HTTPS    NO RESPONDE -> revisar: docker compose logs https"
+  fi
+fi
 if [ "$https" = si ]; then
   echo "Listo: https://$(valor DOMINIO)/ (y /aulasvirtuales/). El DNS interno debe apuntar ese nombre a este servidor."
 else

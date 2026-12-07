@@ -77,4 +77,7 @@ def test_compose_publica_solo_en_localhost():
     assert len(bloques) == 2
     assert 'listen 80;' in bloques[0] and 'return 301 https://' in bloques[0] and 'proxy_pass' not in bloques[0]
     assert 'listen 443 ssl;' in bloques[1] and 'ssl_certificate ' in bloques[1] and 'deny all;' in bloques[1]
+    # las redes de Docker se rechazan ANTES de permitir las privadas (ahí la IP real quedó oculta)
+    assert bloques[1].index('deny 192.168.240.0/24;') < bloques[1].index('allow 192.168.0.0/16;')
+    assert '192.168.240.0/24' in open(os.path.join(ROOT, 'docker-compose.yml'), encoding='utf-8').read()
     assert 'X-Forwarded-For $remote_addr;' in bloques[1]       # el visitante no puede agregar IPs inventadas

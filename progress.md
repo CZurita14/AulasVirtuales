@@ -525,3 +525,15 @@
 - **Ensayo** (proyecto aparte, 8080/8443): imagen de la app borrada → instalado solo desde el paquete; sin clave y sin certificado
   se detiene; con certificado propio: App, Qdrant, IA, Canvas y HTTPS ok. Desde fuera: 80→301, `/`, `/silabos`, `/guias`,
   `/historial`, `/aulasvirtuales/…` 200; historial 401/200; TLS 1.3; 11.º intento malo con IP inventada → 429. Suite: 327 passed.
+- **Revisión automática de seguridad (d17e70a):** con Docker ocultando la IP real (proxy interno, IPv6), toda visita llegaba
+  como la puerta de enlace 192.168.240.1, que entraba en `allow 192.168.0.0/16`: el filtro de red interna no protegía. Ahora
+  `deny 192.168.240.0/24` y `deny 172.17.0.0/16` antes de los `allow` (prueba lo exige); la comprobación de HTTPS de
+  `instalar.sh` se hace desde el propio contenedor (127.0.0.1). Guía: si todo da 403, Docker no conserva la IP real.
+- **Ensayo de la entrega real** (`aulasvirtuales-servidor-20261207.tar.gz`, 454 MB, commit 9272890), como en el servidor y en
+  proyecto aparte: `.sha256` OK; trae `.env` del servidor (clave incluida), imágenes, `historial-inicial.sqlite` y 0 PDF. Sin
+  certificado se detiene; con `certificado.sh` instala en 38 s desde el paquete, **restaura los 80 registros** (igual que este
+  equipo) y App, Qdrant, IA, Canvas y HTTPS ok. Segunda pasada: guarda copia y no vuelve a restaurar. Dentro del contenedor
+  HTTPS: las páginas en `/` y `/aulasvirtuales/` 200, historial 401 sin clave y 200 con la clave real, sin cuadro de Qwen;
+  desde la red de Docker y desde Windows (Docker Desktop oculta la IP) → 403, como se espera. Ensayo retirado.
+- Este equipo pasa a la imagen `aulasvirtuales-app:actual` (sin uso en los 20 min previos); túnel e historial comprobados.
+  Suite: 327 passed.

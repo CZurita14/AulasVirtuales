@@ -49,6 +49,9 @@ vez y solo si el servidor aún no tiene cargas propias) y comprueba App, Qdrant,
 - El certificado propio (`certificado.sh`) cifra igual, pero el navegador muestra un aviso hasta poner el de la UTI
   con los mismos nombres de archivo y repetir `sudo bash deploy/instalar.sh`.
 - Desde ese momento trabajar solo en el servidor: lo que se cargue en el equipo anterior no se suma.
+- Si **todas** las visitas reciben 403, Docker no está conservando la IP real de quien visita (pasa con Docker Desktop
+  o con IPv6): el contenedor HTTPS las rechaza a propósito. En Linux con Docker Engine la IP se conserva; si no, publicar
+  los puertos solo en la IP interna del servidor (`PUERTO_HTTPS=10.x.x.x:443` en `.env`) o usar el nginx del servidor.
 
 ### Si el servidor ya tiene nginx con el dominio
 
