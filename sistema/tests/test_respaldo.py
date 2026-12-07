@@ -32,6 +32,13 @@ def test_mudanza_conserva_todo_y_reemplaza_el_destino(db, monkeypatch):
     assert historial.sembrar() == 0                      # al reiniciar no se duplican las filas reconstruidas
 
 
+def test_cargas_propias_no_cuenta_la_siembra():
+    historial.sembrar()
+    assert respaldo.cargas_propias() == 0
+    historial.registrar('silabos', 'Analizado', 'ok')
+    assert respaldo.cargas_propias() == 1
+
+
 @pytest.mark.parametrize('mala', [b'', b'hola', b'SQLite format 3\0' + b'x' * 5000])
 def test_copia_invalida_no_toca_el_historial(mala):
     historial.registrar('silabos', 'Analizado', 'ok')

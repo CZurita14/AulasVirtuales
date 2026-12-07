@@ -1,5 +1,8 @@
 # Sílabo → Aula virtual + BD vectorial. El modelo Qwen corre en el servidor de la UTI (QWEN_URL).
 #   docker compose up -d --build      → http://localhost:8770
+# nombre fijo del proyecto: los volúmenes (historial) son los mismos aunque la carpeta se llame distinto
+name: aulasvirtuales-silabos
+
 x-registro: &registro          # los registros no llenan el disco del servidor
   driver: json-file
   options: {max-size: "10m", max-file: "5"}
@@ -7,11 +10,13 @@ x-registro: &registro          # los registros no llenan el disco del servidor
 services:
   app:
     build: ./sistema
+    # nombre fijo: el paquete de imágenes (deploy/empaquetar.sh) se carga igual en cualquier carpeta
+    image: aulasvirtuales-app:${VERSION_APP:-actual}
     ports:
       # Solo este equipo. El token de Canvas viaja en el formulario: para usarlo en red, poner delante
       # un proxy con HTTPS (Caddy/Nginx) y publicar solo el proxy, nunca este puerto en claro.
       - "127.0.0.1:8770:8770"
-    env_file: .env
+    env_file: .env       # en el servidor llega en la entrega (deploy/armar_entrega.sh)
     environment:
       QDRANT_URL: http://qdrant:6333
       HISTORIAL_DB: /datos/historial.sqlite   # historial de cargas: sobrevive a reconstruir el contenedor
@@ -35,6 +40,23 @@ services:
     logging: *registro
     restart: unless-stopped
     # sin "ports": Qdrant solo es accesible para el sistema dentro de la red de Docker
+
+  # HTTPS en su propio contenedor, para un servidor que solo tiene Docker (sin nginx propio).
+  # Se activa con COMPOSE_PROFILES=https en .env. Certificado: deploy/certs/servidor.crt y servidor.key
+  https:
+    image: nginx:1.31.10-alpine
+    profiles: ["https"]
+    ports:
+      - "${PUERTO_HTTP:-80}:80"
+      - "${PUERTO_HTTPS:-443}:443"
+    volumes:
+      - ./deploy/nginx/https.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    logging: *registro
+    restart: unless-stopped
 
   # Dirección pública FIJA con HTTPS (Tailscale Funnel): https://aulasvirtuales.<tu-tailnet>.ts.net
   # Solo se levanta con:  docker compose --profile publico up -d

@@ -499,3 +499,29 @@
 - **Subida a GitHub:** commit de sincronización `1c262b2` sobre `3d9c13d` (avance rápido, sin forzar; 0 PDF, sin `.claude`, `.env`,
   `.tar` ni la clave; se conserva el `README.md` de GitHub). **Instalación desde GitHub ensayada** (clon nuevo, proyecto aparte):
   sin CRLF, `instalar.sh` se detiene sin clave y luego instala en 2 min 40 s con App, Qdrant, IA y Canvas ok.
+- **Subida a GitHub:** commit de sincronización `7ada4ec` sobre `1c262b2` (avance rápido, sin forzar; 0 PDF, sin `.claude`, `.env`,
+  `.tar` ni la clave). **Actualización desde GitHub ensayada** (`git pull` + `instalar.sh` en el clon): guardó copia del historial
+  y quedó con la corrección. Ensayos retirados. App de este equipo reconstruida con la corrección; túnel y historial comprobados.
+- **Segunda revisión automática** pidió lo contrario (dejar entrar la clave correcta con la tabla llena, para evitar el bloqueo).
+  Se mantiene la versión que protege la clave: el bloqueo exige > 10 000 IP fallando en 15 min, solo afecta a orígenes nuevos y
+  en el servidor nginx solo acepta la red interna. Con memoria acotada no se pueden tener las dos cosas.
+
+### 2026-12-07 · Todo en Docker para el servidor, con entrega que lleva el .env
+- **HTTPS en su propio contenedor** (perfil `https`, `nginx:1.31.10-alpine`, `deploy/nginx/https.conf`): 80 solo redirige,
+  443 con TLS 1.2/1.3, solo red interna, `X-Forwarded-For` = IP real (el visitante no puede inventar otras), sirve `/` y
+  `/aulasvirtuales/`. El servidor solo necesita Docker. Se mantiene la opción con el nginx propio del servidor.
+- `deploy/certificado.sh`: certificado propio (EC P-256, 825 días) con la imagen de la app, mientras la UTI entrega el suyo.
+- `deploy/empaquetar.sh`: app + Qdrant + nginx en `deploy/paquete/aulasvirtuales-imagenes.tar.gz` (454 MB) con `.sha256`.
+  `instalar.sh` lo verifica, lo carga y levanta con `--no-build --pull never` (sin internet); exige certificado si hay HTTPS
+  y al final comprueba también HTTPS.
+- **`deploy/armar_entrega.sh`** (pedido: el `.env` va con el sistema, nunca a GitHub): un solo `entrega/aulasvirtuales-servidor-
+  AAAAMMDD.tar.gz` con el sistema del último commit, el `.env` del servidor (misma clave e IA que este equipo, `PROXY_LOCAL=1`,
+  `HISTORIAL_LOCAL=0`, `COMPOSE_PROFILES=https`), las imágenes y `respaldos/historial-inicial.sqlite`. `instalar.sh` restaura esa
+  copia solo la primera vez (marca `.restaurado`) y solo si el servidor no tiene cargas propias (`core.respaldo propias`).
+- **Riesgo corregido:** el nombre del proyecto salía de la carpeta; otra carpeta = volúmenes nuevos = historial "vacío". Ahora
+  `name: aulasvirtuales-silabos` en el compose (el mismo de este equipo: volúmenes intactos) y la entrega siempre en `aulasvirtuales/`.
+- Imagen con nombre fijo `aulasvirtuales-app:actual`. `test_compose_publica_solo_en_localhost` ahora revisa por servicio: la app
+  solo en 127.0.0.1 y el único abierto es el proxy (80 redirige, 443 TLS, `deny all` fuera de la red interna).
+- **Ensayo** (proyecto aparte, 8080/8443): imagen de la app borrada → instalado solo desde el paquete; sin clave y sin certificado
+  se detiene; con certificado propio: App, Qdrant, IA, Canvas y HTTPS ok. Desde fuera: 80→301, `/`, `/silabos`, `/guias`,
+  `/historial`, `/aulasvirtuales/…` 200; historial 401/200; TLS 1.3; 11.º intento malo con IP inventada → 429. Suite: 327 passed.

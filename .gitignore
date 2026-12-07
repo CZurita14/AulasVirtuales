@@ -23,3 +23,10 @@ informes/
 respaldos/
 # modelo para construir la imagen sin Hugging Face (241 MB)
 *.tar
+*.tar.gz
+*.tar.gz.sha256
+# certificados HTTPS del servidor
+deploy/certs/*
+!deploy/certs/LEEME.md
+# paquete para el servidor: lleva el .env con la clave (deploy/armar_entrega.sh)
+entrega/

@@ -64,6 +64,17 @@ def test_vista_previa_aislada():
 
 def test_compose_publica_solo_en_localhost():
     """Sin HTTPS el token viajaría en claro: el puerto solo se publica en 127.0.0.1 (para la red, un proxy TLS delante)."""
-    compose = open(os.path.join(ROOT, 'docker-compose.yml'), encoding='utf-8').read()
-    puertos = re.findall(r'^\s*-\s*"([^"]+)"', compose, re.M)
-    assert puertos and all(p.startswith('127.0.0.1:') for p in puertos), puertos
+    import yaml
+    servicios = yaml.safe_load(open(os.path.join(ROOT, 'docker-compose.yml'), encoding='utf-8'))['services']
+    assert servicios['app']['ports'] and all(p.startswith('127.0.0.1:') for p in servicios['app']['ports'])
+    for nombre, sv in servicios.items():
+        if nombre not in ('app', 'https'):
+            assert not sv.get('ports'), f'{nombre} no debe publicar puertos'
+    # el único servicio abierto a la red es el proxy HTTPS: 443 con TLS y 80 solo redirige a HTTPS
+    assert [p.split(':')[-1] for p in servicios['https']['ports']] == ['80', '443']
+    conf = open(os.path.join(ROOT, 'deploy', 'nginx', 'https.conf'), encoding='utf-8').read()
+    bloques = conf.split('server {')[1:]
+    assert len(bloques) == 2
+    assert 'listen 80;' in bloques[0] and 'return 301 https://' in bloques[0] and 'proxy_pass' not in bloques[0]
+    assert 'listen 443 ssl;' in bloques[1] and 'ssl_certificate ' in bloques[1] and 'deny all;' in bloques[1]
+    assert 'X-Forwarded-For $remote_addr;' in bloques[1]       # el visitante no puede agregar IPs inventadas

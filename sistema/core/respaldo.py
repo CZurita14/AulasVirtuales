@@ -38,6 +38,15 @@ def contar(datos):
         mem.close()
 
 
+def cargas_propias():
+    """Registros que no son la siembra: 0 significa que el historial aún no tiene nada que se pueda perder."""
+    con = historial._conectar()
+    try:
+        return con.execute('SELECT count(*) FROM eventos WHERE reconstruido = 0').fetchone()[0]
+    finally:
+        con.close()
+
+
 def restaurar(datos):
     n = contar(datos)                      # nada se toca si la copia no sirve
     mem, con = sqlite3.connect(':memory:'), historial._conectar()
@@ -57,6 +66,8 @@ if __name__ == '__main__':
             copia = crear()
             contar(copia)
             sys.stdout.buffer.write(copia)
+        elif orden == 'propias':
+            print(cargas_propias())
         elif orden in ('contar', 'restaurar'):
             print((contar if orden == 'contar' else restaurar)(sys.stdin.buffer.read()))
         else:

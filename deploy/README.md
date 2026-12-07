@@ -7,60 +7,71 @@ Destino: `https://cia.indoamerica.edu.ec/aulasvirtuales/`. Solo se abre desde la
 | Necesidad | Detalle |
 |---|---|
 | Servidor Linux con Docker y Docker Compose | Recomendado: 2 núcleos, 4 GB de memoria y 15 GB de disco. El sistema usa cerca de 1,1 GB de memoria en reposo. |
-| Nombre y certificado | DNS interno de `cia.indoamerica.edu.ec` hacia la IP interna del servidor, con HTTPS en nginx. El token de Canvas viaja en el formulario: **nunca** publicarlo por HTTP. |
-| Salida a la IA | Al servidor de `QWEN_URL` (dirección y puerto en `.env`). Sin esto funciona, pero solo con la lectura por reglas. |
+| Nombre y certificado | DNS interno de `cia.indoamerica.edu.ec` hacia la IP del servidor y, si lo hay, el certificado HTTPS de la universidad (`.crt` y `.key`). El token de Canvas viaja en el formulario: **nunca** servirlo por HTTP. |
+| Puertos | 443 (y 80, que solo redirige a HTTPS) abiertos desde la red interna. Nada hacia internet. |
+| Salida a la IA | Al servidor de `QWEN_URL`. Sin esto funciona, pero solo con la lectura por reglas. |
 | Salida a Canvas | HTTPS a `*.instructure.com`, sin inspección SSL. |
-| Salida para instalar | HTTPS a Docker Hub, `pypi.org`, `files.pythonhosted.org` y `github.com`. Solo al instalar o actualizar. |
 
-No hace falta publicar el servidor en internet ni abrir otro puerto que el 443.
+Con la entrega el servidor **no necesita internet** para instalar: todas las imágenes de Docker van dentro.
 
-## Instalar
+## 1. Armar la entrega (en el equipo donde el sistema ya funciona)
 
 ```bash
-sudo git clone https://github.com/CZurita14/AulasVirtuales.git /home/uti/aulasvirtuales
+bash deploy/armar_entrega.sh       # en Git Bash, desde la carpeta del proyecto
+```
+
+Deja `entrega/aulasvirtuales-servidor-AAAAMMDD.tar.gz` (unos 500 MB) y su `.sha256`, con:
+
+- el sistema, en la versión del último commit (exige que no haya cambios sin commit);
+- el **`.env` del servidor**: la misma clave del historial y la misma IA que este equipo, con `PROXY_LOCAL=1`,
+  `HISTORIAL_LOCAL=0` y HTTPS en contenedor (`COMPOSE_PROFILES=https`);
+- las imágenes de Docker (app, Qdrant y nginx), sin construir nada en el servidor;
+- la copia del historial (`respaldos/historial-inicial.sqlite`) y, si existe, el certificado de `deploy/certs/`.
+
+**Lleva la clave del historial:** copiarla solo por un medio privado (USB, carpeta compartida de la UTI), nunca al
+repositorio ni por correo, y borrar la copia cuando ya esté instalada.
+
+## 2. Instalar en el servidor
+
+```bash
+sha256sum -c aulasvirtuales-servidor-AAAAMMDD.tar.gz.sha256
+sudo tar xzf aulasvirtuales-servidor-AAAAMMDD.tar.gz -C /home/uti      # crea /home/uti/aulasvirtuales
 cd /home/uti/aulasvirtuales
-# copiar aquí el modelo:  sistema/paquete/modelos.tar  (ver abajo)
-sudo bash deploy/instalar.sh      # la primera vez crea .env y se detiene
-sudo nano .env                    # escribir HISTORIAL_CLAVE (12 caracteres o más) y revisar QWEN_URL
-sudo bash deploy/instalar.sh      # construye, levanta y comprueba App, Qdrant, IA y Canvas
+# certificado: el de la UTI como deploy/certs/servidor.crt y servidor.key, o uno propio mientras tanto:
+sudo bash deploy/certificado.sh
+sudo bash deploy/instalar.sh
 ```
 
-**El modelo (`modelos.tar`, 241 MB).** En la red de la universidad su descarga desde Hugging Face falla a veces. Para no depender de
-ella, se genera una sola vez en un equipo donde el sistema ya funcione (Git Bash) y se copia a `sistema/paquete/` del servidor:
+`instalar.sh` revisa el `.env`, carga las imágenes, levanta todo, **trae el historial de la entrega** (solo la primera
+vez y solo si el servidor aún no tiene cargas propias) y comprueba App, Qdrant, IA, Canvas y HTTPS. Queda en
+`https://cia.indoamerica.edu.ec/` y en `https://cia.indoamerica.edu.ec/aulasvirtuales/`.
 
-```bash
-docker run --rm aulasvirtuales-silabos-app sh -c "cd / && tar cf - modelos" > sistema/paquete/modelos.tar
-```
+- El certificado propio (`certificado.sh`) cifra igual, pero el navegador muestra un aviso hasta poner el de la UTI
+  con los mismos nombres de archivo y repetir `sudo bash deploy/instalar.sh`.
+- Desde ese momento trabajar solo en el servidor: lo que se cargue en el equipo anterior no se suma.
 
-Sin el archivo, la instalación intenta descargarlo de `huggingface.co`; si falla, basta con repetirla.
+### Si el servidor ya tiene nginx con el dominio
 
-Luego nginx:
+Borrar `COMPOSE_PROFILES=https` del `.env` (no se usa el contenedor HTTPS) y, tras `instalar.sh`:
 
 ```bash
 sudo cp deploy/nginx-aulasvirtuales.conf /etc/nginx/snippets/aulasvirtuales.conf
 # dentro del bloque "server" HTTPS del dominio:   include snippets/aulasvirtuales.conf;
 sudo nginx -t && sudo systemctl reload nginx
-curl --resolve cia.indoamerica.edu.ec:443:127.0.0.1 https://cia.indoamerica.edu.ec/aulasvirtuales/api/salud
 ```
 
-La app queda en `127.0.0.1:8770` y Qdrant no publica puertos: la única entrada es nginx. Docker los vuelve a levantar al
-reiniciar el servidor. Si nginx corre en **otro** equipo, este montaje no sirve tal cual: consultar antes de abrir el puerto.
+### Sin entrega (con internet en el servidor)
 
-## Llevar el historial actual
-
-En el equipo de origen (Git Bash, en la carpeta del proyecto): `bash deploy/respaldo.sh`. Copiar el archivo de `respaldos/`
-al servidor por un medio privado (nunca al repositorio, que es público) y allí:
-
-```bash
-sudo bash deploy/restaurar.sh /ruta/historial-AAAAMMDD-HHMMSS.sqlite
-```
-
-Reemplaza todo el historial del servidor, así que se hace al inicio, antes de usarlo. Desde ese momento trabajar solo en el
-servidor: lo que se cargue en el equipo anterior no se suma. La base de Qdrant no se lleva; se llena sola.
+Clonar `https://github.com/CZurita14/AulasVirtuales.git` y ejecutar `sudo bash deploy/instalar.sh`: crea un `.env` de
+ejemplo y se detiene para que se complete. Construye las imágenes allí; la descarga del modelo desde Hugging Face falla a
+veces en la red de la universidad (repetir, o copiar `sistema/paquete/modelos.tar`, ver `sistema/paquete/LEEME.md`).
 
 ## Mantener
 
-- **Actualizar:** `sudo git pull && sudo bash deploy/instalar.sh`. Guarda antes una copia del historial. La app se corta unos
+- **Actualizar:** armar una entrega nueva, descomprimirla igual (encima de `/home/uti/aulasvirtuales`) y
+  `sudo bash deploy/instalar.sh`. El historial del servidor no se toca: la copia de la entrega solo se usa la primera vez.
+  Reemplaza el `.env`: si se cambió a mano en el servidor (p. ej. sin `COMPOSE_PROFILES`), guardarlo antes y volver a ponerlo.
+  Con instalación desde GitHub: `sudo git pull && sudo bash deploy/instalar.sh`. Guarda antes una copia del historial. La app se corta unos
   segundos y quien esté cargando un sílabo debe empezar de nuevo: hacerlo fuera de hora.
 - **Copia diaria** (`sudo crontab -e`): `0 20 * * * cd /home/uti/aulasvirtuales && bash deploy/respaldo.sh >> respaldos/respaldo.log 2>&1`.
   Quedan en el mismo servidor: incluir `respaldos/` en las copias que ya haga la UTI.
