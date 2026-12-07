@@ -463,6 +463,17 @@ def _recientes(origen, ahora):
     return v
 
 
+def _hay_sitio(origen, ahora):
+    """¿Se podría anotar un fallo de este origen? Para hacer sitio descarta solo orígenes con fallos ya vencidos."""
+    if origen in _FALLOS:
+        return True
+    while len(_FALLOS) >= _MAX_ORIGENES:
+        if ahora - next(iter(_FALLOS.values()))[-1] < _VENTANA:
+            return False
+        _FALLOS.popitem(last=False)
+    return True
+
+
 def _anotar_fallo(origen, ahora):
     """Anota un fallo. La tabla está ordenada por el último fallo: al frente queda el más viejo. Para hacer sitio
     solo se descartan orígenes cuyos fallos ya vencieron (nunca a quien sigue bloqueado). Devuelve False si la
@@ -496,6 +507,9 @@ def _acceso_historial(request, x_clave):
     # revisar, comparar y anotar en un solo paso: intentos simultáneos no pueden colarse antes de contarse
     with _fallos_lock:
         if len(_recientes(origen, ahora)) >= _MAX_FALLOS:
+            raise HTTPException(429, 'Demasiados intentos fallidos de clave. Espera 15 minutos e inténtalo de nuevo.')
+        # sin sitio para anotarlo no se compara: un intento que no puede contarse no se permite
+        if x_clave and not _hay_sitio(origen, ahora):
             raise HTTPException(429, 'Demasiados intentos fallidos de clave. Espera 15 minutos e inténtalo de nuevo.')
         if secrets.compare_digest((x_clave or '').encode('utf-8'), k.encode('utf-8')):
             return

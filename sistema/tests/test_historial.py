@@ -432,13 +432,19 @@ def test_tabla_llena_no_borra_a_quien_sigue_bloqueado(monkeypatch):
 
 
 def test_tabla_llena_de_fallos_recientes(monkeypatch):
-    """Con la tabla llena de fallos vigentes, un origen nuevo con la clave correcta entra; con una mala recibe 429."""
+    """Con la tabla llena de fallos vigentes, un origen nuevo no puede probar claves: no habría dónde contar el intento.
+    Ni siquiera se compara (si no, cada IP nueva tendría un intento gratis). Quien ya está en la tabla sigue contado."""
     monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
     monkeypatch.setattr(appmod, '_MAX_ORIGENES', 20)
     for i in range(20):
         _fallar(f'203.0.113.{i}')
-    assert _fallar('198.51.100.1', clave='secreto-1234').status_code == 200
+    comparadas = []
+    real = appmod.secrets.compare_digest
+    monkeypatch.setattr(appmod.secrets, 'compare_digest', lambda a, b: comparadas.append(a) or real(a, b))
+    assert _fallar('198.51.100.1', clave='secreto-1234').status_code == 429
     assert _fallar('198.51.100.2').status_code == 429
+    assert comparadas == []
+    assert _fallar('203.0.113.5', clave='secreto-1234').status_code == 200   # ya estaba en la tabla: entra
     assert len(appmod._FALLOS) <= 20
 
 

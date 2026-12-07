@@ -492,3 +492,10 @@
 - **07/12 · Verificación final:** suite completa 326 passed (5 deseleccionadas: las que consultan el Qwen real). App de este equipo
   reconstruida (sin uso en los 15 min previos): sana, el cuadro de Qwen ya no aparece, la IA sigue activa, historial 401 sin
   clave y 200 con ella por el túnel. Copia del historial real antes de la mudanza: 80 registros en `respaldos/`.
+- **07/12 · Revisión automática de seguridad del commit:** con la tabla de fallos llena (10 000 orígenes con fallos vigentes), cada
+  IP nueva podía probar una clave sin que quedara contada. Ahora se revisa si hay sitio **antes** de comparar: sin sitio, 429 sin
+  comparar. Costo aceptado: durante un ataque así, alguien que llegue desde una IP nueva espera hasta 15 min (quien ya estaba en
+  la tabla sigue entrando). Prueba ajustada (falla sin la corrección). Suite: 326 passed.
+- **Subida a GitHub:** commit de sincronización `1c262b2` sobre `3d9c13d` (avance rápido, sin forzar; 0 PDF, sin `.claude`, `.env`,
+  `.tar` ni la clave; se conserva el `README.md` de GitHub). **Instalación desde GitHub ensayada** (clon nuevo, proyecto aparte):
+  sin CRLF, `instalar.sh` se detiene sin clave y luego instala en 2 min 40 s con App, Qdrant, IA y Canvas ok.
