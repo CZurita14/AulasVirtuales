@@ -98,8 +98,6 @@
           <div class="info">🔒 El token solo se usa durante esta sesión para leer tu curso y, cuando lo apruebes, actualizar las páginas Momento. No se guarda. Al terminar puedes eliminarlo en Canvas.</div>
         </div>
       </div>
-      <label class="confirm" id="iabox" style="background:#f7f3fb;border-color:var(--line)"><input type="checkbox" id="usaria" disabled>
-        <span><b>Revisar también con la IA de la universidad (Qwen)</b><br><span class="hint" id="ianota">Comprobando si el servidor de IA está disponible…</span></span></label>
       <div id="err1"></div>
     </div>
     <div class="btns"><span class="hint" id="falta">Falta: sílabo, URL del curso y token</span><button class="pri" id="b1" disabled>Analizar sílabo y curso →</button></div>
@@ -219,7 +217,7 @@ function listo(btn) { btn.disabled = false; btn.innerHTML = btn.dataset.t; }
 $('b1').onclick = async () => {
   $('err1').innerHTML = '';
   const fd = new FormData(); fd.append('pdf', archivo); fd.append('url', $('url').value.trim()); fd.append('token', $('token').value.trim());
-  fd.append('usar_ia', $('usaria').checked ? '1' : '0');
+  fd.append('usar_ia', USAR_IA ? '1' : '0');
   cargando($('b1'), 'Leyendo el sílabo y tu curso…');
   try { R = await api('/api/analizar', {method: 'POST', body: fd}); SEL = null; $('token').value = ''; pintar2(); ir(2); seguirIA(R.ia); }
   catch (e) { $('err1').innerHTML = `<div class="err">${esc(e.message)}</div>`; }
@@ -376,12 +374,11 @@ $('inicio').onclick = async () => {
 };
 
 // ---------- IA de la universidad ----------
+// la segunda lectura se activa sola si el servidor de IA responde; el docente no tiene que decidir nada
+let USAR_IA = false;
 fetch(appUrl('/api/salud')).then(r => r.json()).then(s => {
-  const ok = s.qwen === 'ok' && s.ia_activa;
-  $('usaria').disabled = !ok; $('usaria').checked = ok;
-  $('ianota').textContent = ok ? `Disponible (${s.modelo}). Tarda 1–2 minutos y no detiene tu trabajo: mientras tanto puedes revisar y generar la vista previa.`
-    : 'La IA de la universidad no está disponible ahora: se usará solo la lectura por reglas (funciona igual).';
-}).catch(() => { $('ianota').textContent = 'No se pudo consultar el servidor de IA: se usará solo la lectura por reglas.'; });
+  USAR_IA = s.qwen === 'ok' && s.ia_activa;
+}).catch(() => {});   // sin IA se usa solo la lectura por reglas
 
 const IA_TXT = {pendiente: 'en cola', en_curso: 'leyendo…', listo: 'terminada', error: 'no se pudo completar', no_disponible: 'no disponible', desactivada: 'desactivada'};
 let iaTimer = null;

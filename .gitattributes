@@ -1,0 +1,3 @@
+# los scripts y .env.example se usan en Linux: siempre con LF
+*.sh text eol=lf
+.env.example text eol=lf

@@ -18,3 +18,8 @@ output/
 
 # historial de cargas local (SQLite)
 datos/
+informes/
+# copias del historial (deploy/respaldo.sh)
+respaldos/
+# modelo para construir la imagen sin Hugging Face (241 MB)
+*.tar

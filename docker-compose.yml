@@ -1,5 +1,9 @@
 # Sílabo → Aula virtual + BD vectorial. El modelo Qwen corre en el servidor de la UTI (QWEN_URL).
 #   docker compose up -d --build      → http://localhost:8770
+x-registro: &registro          # los registros no llenan el disco del servidor
+  driver: json-file
+  options: {max-size: "10m", max-file: "5"}
+
 services:
   app:
     build: ./sistema
@@ -15,12 +19,20 @@ services:
       - historial_data:/datos
     depends_on:
       - qdrant
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8770/', timeout=5)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging: *registro
     restart: unless-stopped
 
   qdrant:
     image: qdrant/qdrant:v1.20.0
     volumes:
       - qdrant_data:/qdrant/storage
+    logging: *registro
     restart: unless-stopped
     # sin "ports": Qdrant solo es accesible para el sistema dentro de la red de Docker
 

@@ -417,3 +417,78 @@
   frenarlo con esperas ocuparía los hilos del servidor. Queda el límite por origen + la longitud de la clave.
 - Pruebas: +3 (claves de prueba ahora de 12 caracteres). Suite: **217 passed**. App reconstruida; dirección fija: sin clave
   401, mala 401, con clave 200; local con clave 200.
+- Subido a GitHub: commit de sincronización `3d9c13d` sobre `8e0dec1` (avance rápido, sin forzar; 0 PDF, sin `.env` ni la clave).
+
+### 2026-11-18 · Límite de intentos: nunca se borra a quien sigue bloqueado (revisión del commit e0b2ea7)
+- Sistema y puente levantados tras encender el equipo: la dirección fija tardó ~2 min (DNS del equipo aún no listo); luego
+  todas las páginas 200 y el historial pide la clave.
+- **Problema:** con la tabla llena se descartaba el origen más antiguo aunque siguiera bloqueado; con muchas IP (p. ej. un
+  bloque IPv6 grande) un atacante podía borrar su propio bloqueo.
+- **Arreglo:** para hacer sitio solo se descartan orígenes con todos sus fallos vencidos (la tabla está ordenada por el último
+  fallo, así que basta mirar el primero: O(1) amortizado). Si está llena de fallos vigentes, el intento erróneo de un origen
+  nuevo se rechaza con 429 sin anotarse; con la clave correcta entra igual.
+- **X-Forwarded-For inválido:** si la última entrada no es una IP, se usa la IP de la conexión (no sirve para repartir fallos).
+- Pruebas: +4. Suite: **221 passed**. App reconstruida; dirección fija: páginas 200, sin clave 401, mala 401, con clave 200;
+  local con clave 200.
+
+### 2026-11-25 · La dirección fija dejó de funcionar: el firewall de la universidad bloquea Tailscale
+- **Síntoma:** la dirección fija no resolvía. El vigilante registraba "El puente no tiene sesión en Tailscale" desde el
+  **16/11 19:46** (126 veces).
+- **Causa (red, no sistema):** el Fortinet de la UTI hace inspección SSL a `controlplane.tailscale.com` (emisor del certificado:
+  Fortinet). Tailscale lo rechaza (`x509: certificate signed by unknown authority`) y su chequeo avisa de equipos Fortinet.
+  `login.tailscale.com` y Cloudflare llegan con su certificado normal. No se intenta saltar el firewall.
+- **Mientras tanto:** túnel rápido de Cloudflare `silabos-tunel` encendido de nuevo (reinicio automático `unless-stopped`). URL
+  temporal compartida por chat, no se anota. Verificado: páginas 200, `/api/historial` 401 sin clave y 200 con la clave.
+- **Solución de fondo (pendiente de la UTI):** excluir `*.tailscale.com` y `*.ts.net` de la inspección SSL, o alojar el sistema
+  en su servidor (`deploy/`).
+
+### 2026-11-25 · Informe de proyección con DeepSeek y caída de Docker Desktop
+- **Informe** (formato del "INFORME GENERAL" de ejemplo): `informes/INFORME - Proyeccion carga masiva 135 PF con guias -
+  DeepSeek.docx` (carpeta `informes/` añadida a `.gitignore`; el repo es público). 4 páginas, validado y revisado en Word.
+  Datos: medición de 31 sílabos (1 467 llamadas; 47 llamadas y 35 000 tokens de entrada por proyecto), 6 guías × 4
+  indicadores por proyecto (supuesto), precios oficiales de deepseek-flash del 25/11 (US$ 0,30/M entrada, 1,20/M salida en
+  pico; mitad fuera de pico). Total 135 PF + 810 guías: **US$ 19,87 en pico / 9,94 fuera de pico** (2 pasadas, +15 %).
+  API de DeepSeek alcanzable desde la red UTI sin inspección del Fortinet.
+- **Docker Desktop no arranca:** "The file cannot be accessed by the system" al reutilizar sockets Unix
+  (`Docker/run/sailor-ingest.sock`, `docker-secrets-engine/engine.sock`). Los sockets quedaron bloqueados (error 1920) y los
+  nuevos que crea Docker también fallan → problema de Windows con los sockets AF_UNIX; se resuelve **reiniciando Windows**.
+  No afecta datos ni proyectos (ningún compose usa `secrets`; volúmenes intactos). Carpetas apartadas, no borradas:
+  `Docker/run.viejo-202611252025` y `docker-secrets-engine.viejo-202611252029`. Docker y WSL cerrados. **No** usar "Reset to
+  factory defaults" (borraría el historial y la identidad del puente).
+
+### 2026-12-03 · Sistema levantado y túnel caducado
+- App y Qdrant ya estaban arriba. El túnel rápido de Cloudflare caducó a las ~4 h ("Unauthorized: Tunnel not found") aunque el
+  contenedor seguía "Up"; se reinició `silabos-tunel` (17:13) y dio una dirección nueva (se comparte solo por chat).
+  Comprobado por el túnel: `/`, `/silabos`, `/guias`, `/historial` 200 y `/api/historial` sin clave 401; reglas, Qwen y Qdrant ok.
+- `vigilar_tunel.ps1` **no** vigila este túnel, solo la app y el puente de Tailscale, que sigue sin sesión.
+- Pendiente: el aviso de Qwen está oculto en `index.html` (disco), sin pruebas ni reconstrucción de la app.
+
+### 2026-12-03 / 12-07 · Cuadro de Qwen retirado y preparación para el servidor
+- **Cuadro "Revisar también con la IA de la universidad (Qwen)" retirado de Sílabos** (no solo oculto: el HTML ya no lo trae).
+  La segunda lectura sigue activándose sola si `/api/salud` dice que Qwen responde (`USAR_IA` en `index.html`). Guías no cambia.
+- **Fallo que solo salía en el servidor:** nginx en el mismo equipo llega a la app por la puerta de enlace de Docker, así que
+  el límite de intentos de clave trataba a todo el equipo como una sola persona (10 fallos de uno bloqueaban a todos).
+  Nuevo `PROXY_LOCAL=1` (solo en el servidor): cuenta la IP que agrega nginx y nunca abre el historial sin clave. Prueba nueva.
+- **Para el servidor** (`deploy/README.md` reescrito: qué pedir a la UTI, instalar, llevar el historial, mantener):
+  - `deploy/instalar.sh`: comprueba Docker y `.env` (clave ≥ 12, `HISTORIAL_LOCAL=0`, `PROXY_LOCAL=1`, subred libre), guarda
+    una copia si ya estaba instalado, construye, espera a que esté sano y comprueba App, Qdrant, IA y Canvas. Sirve también para actualizar.
+  - `deploy/respaldo.sh` / `deploy/restaurar.sh` + `sistema/core/respaldo.py`: copia coherente del historial en marcha
+    (60 más recientes en `respaldos/`, ignorada por git) y restauración que verifica la copia, pide escribir SI y guarda antes la actual.
+  - `sistema/constraints.txt`: versiones exactas de la imagen probada. Compose: healthcheck de la app y registros acotados (10 MB × 5).
+    Imagen: solo copia el código de la app (sin pruebas). nginx: 100 MB por envío (sílabo + varias guías).
+  - `.gitattributes`: `*.sh` y `.env.example` siempre con LF (en Linux un CR rompe la clave).
+  - **Modelo de embeddings:** en esta red la descarga desde Hugging Face (`cas-server.xethub.hf.co`) falló una vez y funcionó
+    en el reintento. `sistema/paquete/modelos.tar` (241 MB, ignorado por git) se usa si existe; comprobado construyendo sin red.
+- **Ensayo en limpio** (copia de lo que va al repo, proyecto aparte en 127.0.0.1:8771 y red 192.168.241.0/24): `instalar.sh` se
+  detiene sin `.env` y sin clave; instalación completa y actualización OK; App, Qdrant, IA y Canvas ok; copia → restaurar devuelve
+  el historial exacto (con "ñandú.pdf"), "no" no cambia nada, archivo dañado rechazado; nginx real con el snippet: `nginx -t` OK,
+  `/aulasvirtuales/` y las 4 páginas 200, historial 401 sin clave y 200 con clave, sin el cuadro de Qwen. Ensayo retirado.
+- **07/12:** el sistema estaba detenido desde el 03/12 (contenedores "Exited" pese a `unless-stopped`); se arrancaron a mano y el
+  túnel dio una dirección nueva. Causa: Docker Desktop cerrado (vigilancia.log: "Docker no responde" hasta las 09:07). La tarea
+  programada está activa, pero no abre Docker Desktop.
+- **Correcciones a lo anotado antes:** la dirección fija no está caída "desde el 16/11 19:46": esa es la primera anotación de ese tipo
+  (el 18/11 respondió 200); no se sabe desde cuándo dura la caída actual. Y la recuperación de Docker del 26/11 no se debió a un
+  reinicio de Windows (el último arranque registrado era del 22/11): la causa no está establecida.
+- **07/12 · Verificación final:** suite completa 326 passed (5 deseleccionadas: las que consultan el Qwen real). App de este equipo
+  reconstruida (sin uso en los 15 min previos): sana, el cuadro de Qwen ya no aparece, la IA sigue activa, historial 401 sin
+  clave y 200 con ella por el túnel. Copia del historial real antes de la mudanza: 80 registros en `respaldos/`.

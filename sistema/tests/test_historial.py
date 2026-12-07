@@ -406,3 +406,80 @@ def test_clave_demasiado_corta_no_se_acepta(monkeypatch):
     r = client.get('/api/historial', headers={'X-Historial-Clave': 'corta'})
     assert r.status_code == 403 and 'al menos 12' in r.json()['detail']
 
+
+class _Reloj:
+    def __init__(self):
+        self.t = 1000.0
+
+    def monotonic(self):
+        return self.t
+
+
+def _fallar(origen, veces=1, clave='mala'):
+    for _ in range(veces):
+        r = puente.get('/api/historial', headers={'X-Historial-Clave': clave, 'X-Forwarded-For': origen})
+    return r
+
+
+def test_tabla_llena_no_borra_a_quien_sigue_bloqueado(monkeypatch):
+    monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
+    monkeypatch.setattr(appmod, '_MAX_ORIGENES', 50)
+    _fallar('198.51.100.66', appmod._MAX_FALLOS)                       # el atacante queda bloqueado
+    for i in range(200):                                              # ...y luego intenta llenar la tabla
+        _fallar(f'203.0.113.{i}')
+    assert len(appmod._FALLOS) <= 50
+    assert _fallar('198.51.100.66', clave='secreto-1234').status_code == 429   # sigue bloqueado
+
+
+def test_tabla_llena_de_fallos_recientes(monkeypatch):
+    """Con la tabla llena de fallos vigentes, un origen nuevo con la clave correcta entra; con una mala recibe 429."""
+    monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
+    monkeypatch.setattr(appmod, '_MAX_ORIGENES', 20)
+    for i in range(20):
+        _fallar(f'203.0.113.{i}')
+    assert _fallar('198.51.100.1', clave='secreto-1234').status_code == 200
+    assert _fallar('198.51.100.2').status_code == 429
+    assert len(appmod._FALLOS) <= 20
+
+
+def test_tabla_llena_descarta_fallos_vencidos(monkeypatch):
+    monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
+    monkeypatch.setattr(appmod, '_MAX_ORIGENES', 20)
+    reloj = _Reloj()
+    monkeypatch.setattr(appmod, 'time', reloj)
+    for i in range(20):
+        _fallar(f'203.0.113.{i}')
+    reloj.t += appmod._VENTANA + 1                                    # pasaron 15 minutos
+    assert _fallar('198.51.100.3').status_code == 401                 # hay sitio: se anota como fallo normal
+    assert len(appmod._FALLOS) <= 20 and '198.51.100.3' in appmod._FALLOS
+
+
+def test_x_forwarded_for_invalido_cuenta_como_el_puente(monkeypatch):
+    """Si la cabecera trae algo que no es una IP, se usa la IP de la conexión: no sirve para repartir fallos."""
+    monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
+    for i in range(appmod._MAX_FALLOS):
+        _fallar(f'no-es-ip-{i}')
+    assert _fallar('tampoco', clave='secreto-1234').status_code == 429
+
+
+
+def test_nginx_en_el_mismo_servidor_separa_a_cada_persona(monkeypatch):
+    """En el servidor, nginx llega por la puerta de enlace de Docker: con PROXY_LOCAL=1 se cuenta la IP que él agrega."""
+    from fastapi.testclient import TestClient
+    import app as appmod
+    monkeypatch.setenv('HISTORIAL_CLAVE', 'secreto-1234')
+    monkeypatch.setenv('HISTORIAL_LOCAL', '0')
+    monkeypatch.setenv('PROXY_LOCAL', '1')
+    monkeypatch.setattr(appmod, '_IPS_LOCALES', {'127.0.0.1', '192.168.240.1'})
+    nginx = TestClient(appmod.app, client=('192.168.240.1', 5000))
+    pedir = lambda clave, xff: nginx.get('/api/historial', headers={'X-Historial-Clave': clave, 'X-Forwarded-For': xff}).status_code
+    for i in range(appmod._MAX_FALLOS):
+        assert pedir('mala', f'10.0.0.{i}, 10.1.1.1') == 401      # la primera IP la inventa el cliente
+    assert pedir('secreto-1234', '10.1.1.1') == 429
+    assert pedir('secreto-1234', '10.1.1.2') == 200               # otra persona no queda bloqueada
+
+
+def test_la_pantalla_no_muestra_la_opcion_de_ia():
+    html = open(os.path.join(SIS, 'static', 'index.html'), encoding='utf-8').read()
+    assert 'Qwen' not in html and 'id="iabox"' not in html and 'usaria' not in html
+    assert "fd.append('usar_ia', USAR_IA" in html and "USAR_IA = s.qwen === 'ok'" in html   # sigue activándose sola

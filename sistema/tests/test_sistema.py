@@ -332,5 +332,5 @@ def test_localiza_por_modulo_si_el_inicio_no_enlaza(monkeypatch):
 def test_pagina_principal():
     r = client.get('/silabos')
     assert r.status_code == 200 and 'Token de acceso de Canvas' in r.text
-    for texto in ('Revisar también con la IA de la universidad', 'Segunda lectura (IA)', 'Volver al inicio', 'Cargar otro curso'):
+    for texto in ('Segunda lectura (IA)', 'Volver al inicio', 'Cargar otro curso'):
         assert texto in r.text, texto

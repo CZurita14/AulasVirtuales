@@ -406,11 +406,16 @@ def _ips_locales():
     return _IPS_LOCALES
 
 
+def _proxy_local():
+    """PROXY_LOCAL=1 (servidor): nginx corre en el mismo equipo, así que TODAS las visitas llegan desde una IP local."""
+    return os.environ.get('PROXY_LOCAL', '0') == '1'
+
+
 def _abierto_sin_clave(request):
     """Sin clave solo se abre si se pidió expresamente (HISTORIAL_LOCAL=1), la visita viene del propio equipo
     (por IP, no por cabeceras) y no pasó por un proxy. Por defecto, sin clave, está cerrado."""
     ip = request.client.host if request.client else ''
-    return historial.local() and ip in _ips_locales() and not _por_proxy(request)
+    return historial.local() and not _proxy_local() and ip in _ips_locales() and not _por_proxy(request)
 
 
 # Límite de intentos fallidos de clave (la dirección pública está en internet). Solo por origen: un límite
@@ -441,8 +446,13 @@ def _origen(request):
     de X-Forwarded-For (las primeras las puede inventar el cliente); si no, la IP de la conexión, ignorando cabeceras."""
     ip = request.client.host if request.client else ''
     xff = request.headers.get('x-forwarded-for', '')
-    if ip not in _ips_locales() and xff.strip():
-        ip = xff.split(',')[-1].strip()
+    if (_proxy_local() or ip not in _ips_locales()) and xff.strip():
+        ultima = xff.split(',')[-1].strip()
+        try:
+            ipaddress.ip_address(ultima)
+            ip = ultima
+        except ValueError:
+            pass   # no es una IP: se usa la de la conexión (no sirve para repartir fallos)
     return _red(ip)
 
 
@@ -454,11 +464,19 @@ def _recientes(origen, ahora):
 
 
 def _anotar_fallo(origen, ahora):
+    """Anota un fallo. La tabla está ordenada por el último fallo: al frente queda el más viejo. Para hacer sitio
+    solo se descartan orígenes cuyos fallos ya vencieron (nunca a quien sigue bloqueado). Devuelve False si la
+    tabla está llena de fallos vigentes: entonces el intento se rechaza sin anotarlo."""
     v = _recientes(origen, ahora) + [ahora]
+    if origen not in _FALLOS:
+        while len(_FALLOS) >= _MAX_ORIGENES:
+            fallos = next(iter(_FALLOS.values()))
+            if ahora - fallos[-1] < _VENTANA:
+                return False                    # todos vigentes: no se borra a nadie
+            _FALLOS.popitem(last=False)         # O(1) amortizado
     _FALLOS.pop(origen, None)
     _FALLOS[origen] = v                         # al final: es el más reciente
-    while len(_FALLOS) > _MAX_ORIGENES:
-        _FALLOS.popitem(last=False)             # O(1): fuera el más antiguo
+    return True
 
 
 def _acceso_historial(request, x_clave):
@@ -482,7 +500,8 @@ def _acceso_historial(request, x_clave):
         if secrets.compare_digest((x_clave or '').encode('utf-8'), k.encode('utf-8')):
             return
         if x_clave:   # sin clave escrita no cuenta como intento
-            _anotar_fallo(origen, ahora)
+            if not _anotar_fallo(origen, ahora):
+                raise HTTPException(429, 'Demasiados intentos fallidos de clave. Espera 15 minutos e inténtalo de nuevo.')
     raise HTTPException(401, 'Falta la clave del historial o no es correcta.')
 
 
